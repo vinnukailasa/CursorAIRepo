@@ -1,0 +1,42 @@
+{
+  "summary": "Full backend + frontend testing of the Aperture multi-tenant photography invoice SaaS. 25/25 pytest backend tests pass; all critical UI flows (landing, login, dashboard, customers CRUD, photographers, invoice create with sub-events + photographer chip + custom & catalog services + live total, invoice detail, part-payments -> Partial -> Paid, PDF download, list search, sign out) verified end-to-end using data-testid selectors. No critical bugs.",
+  "backend_issues": {
+    "critical": [],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "InvoiceForm > sub-events photographer chips", "issues": ["Nested <button> inside <button>: the photographer toggle renders <Checkbox> (button role=checkbox) inside a parent <button>, which produces a React hydration warning ('In HTML, <button> cannot be a descendant of <button>'). Works functionally but should be refactored to a <span>/<div> wrapper with role='checkbox' or an outer non-button element."]},
+      {"screen": "Various Dialogs (customer, photographer, payment)", "issues": ["Radix DialogContent lacks aria-describedby / DialogDescription. Console prints repeated 'Missing Description or aria-describedby for DialogContent' warnings. Add <DialogDescription> for a11y compliance."]}
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/backend_test.py",
+    "/app/test_reports/pytest/pytest_results.xml"
+  ],
+  "action_items": [
+    "OPTIONAL A11Y: Wrap Checkbox inside a non-button element (or drop the outer <button>) on InvoiceForm photographer toggle chip to avoid nested-button HTML/hydration warning.",
+    "OPTIONAL A11Y: Add <DialogDescription> to Radix Dialogs (customer, photographer, payment, etc.) to silence Radix warning."
+  ],
+  "critical_code_review_comments": [
+    "server.py uses deprecated @app.on_event('startup'/'shutdown'); should migrate to FastAPI lifespan handler.",
+    "routes.py is 730+ lines and mixes auth, CRUD, invoice logic, dashboard aggregation and PDF rendering. Consider splitting into modules (auth, customers, photographers, services, invoices, dashboard, pdf) once feature-frozen.",
+    "InvoiceForm imports todayISO but never uses it (dead import).",
+    "Payment computations use naive float math (rounding at every step). For Indian financial context, consider Decimal. Works fine for current test cases though.",
+    "Dashboard `_compute_totals` is recomputed per invoice in a Python loop; acceptable at current scale but move to aggregation pipeline if invoices grow beyond a few thousand.",
+    "PhotographerCreate.default_rate defaults to 0.0 but UI passes it as string until save; fine because we coerce via Number() before POST, but backend should also coerce to be defensive.",
+    "get_invoice/customer endpoints wrap ObjectId(cid) in try? Currently they do not: a malformed id will bubble a 500 from bson InvalidId instead of a clean 404/400. Add validation."
+  ],
+  "updated_files": [
+    "/app/backend/tests/backend_test.py"
+  ],
+  "success_rate": {"backend": "100% (25/25)", "frontend": "100% (all requested flows verified)"},
+  "test_credentials": "demo@studio.com / demo1234 (seeded on startup)",
+  "seed_data_creation": "Tests create isolated studios via /api/auth/register (TESTStudio*, StudioA/B, InvFlow*). Customers/photographers prefixed with TEST_ for identification. Not cleaned up but scoped to ephemeral test studios so demo studio data is untouched.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Backend regression suite at /app/backend/tests/backend_test.py covers auth, tenant isolation (studio A cannot see/edit/delete studio B), customers/photographers CRUD, default services seeding, invoice create+update with computed subtotal/tax/total, invoice_number INV-YYYY-NNNN, part-payment ledger with Pending->Partial->Paid transitions, delete-payment reversal, PDF (%PDF header verified), and dashboard stats shape. Frontend uses data-testid selectors extensively; token stored in localStorage 'aperture_token'. PDF is fetched client-side via fetch() with Authorization header then window.open(blob) — Playwright network intercept confirmed 200 application/pdf response. No mocked APIs.",
+  "rca of the issue": "No bugs found. Nested-button HTML warning on photographer chip is a minor a11y/DOM structure issue only — the click still fires correctly on the outer <button> because the inner Checkbox uses pointer-events:none. Reproduce by opening /app/invoices/new, adding any sub-event, then observing browser console; refactor by replacing the outer <button> with a <label>/<div role='button' tabIndex=0> or drop the Checkbox and style a visual pseudo-check inside instead."
+}

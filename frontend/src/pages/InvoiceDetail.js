@@ -17,8 +17,9 @@ import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
+import { Switch } from "@/components/ui/switch";
 import { StatusPill } from "@/pages/Dashboard";
-import { ArrowLeft, Download, Pencil, Plus, Trash2, MessageCircle, BellRing } from "lucide-react";
+import { ArrowLeft, Download, Pencil, Plus, Trash2, MessageCircle, BellRing, Link2, Copy, ExternalLink } from "lucide-react";
 
 const MODES = ["Cash", "UPI", "Bank Transfer", "Cheque", "Card", "Other"];
 
@@ -352,8 +353,103 @@ export default function InvoiceDetail() {
               </div>
             </div>
           </div>
+
+          {/* Public share panel */}
+          <SharePanel inv={inv} onChanged={load} />
         </div>
       </div>
+    </div>
+  );
+}
+
+function SharePanel({ inv, onChanged }) {
+  const publicUrl = inv.share_token ? `${window.location.origin}/i/${inv.share_token}` : "";
+  const [expires, setExpires] = useState(inv.share_expires_at || "");
+  const [saving, setSaving] = useState(false);
+
+  const toggle = async (enabled) => {
+    setSaving(true);
+    try {
+      await api.put(`/invoices/${inv.id}/share`, {
+        share_enabled: enabled,
+        share_expires_at: enabled ? expires : "",
+      });
+      toast.success(enabled ? "Public link enabled" : "Public link disabled");
+      await onChanged();
+    } catch (e) { toast.error(apiErr(e)); }
+    finally { setSaving(false); }
+  };
+
+  const saveExpiry = async (newExp) => {
+    setExpires(newExp);
+    if (!inv.share_enabled) return;
+    setSaving(true);
+    try {
+      await api.put(`/invoices/${inv.id}/share`, {
+        share_enabled: true,
+        share_expires_at: newExp || "",
+      });
+      toast.success(newExp ? "Expiry updated" : "Expiry cleared (link never expires)");
+      await onChanged();
+    } catch (e) { toast.error(apiErr(e)); }
+    finally { setSaving(false); }
+  };
+
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(publicUrl);
+      toast.success("Link copied");
+    } catch { toast.error("Could not copy — please copy manually"); }
+  };
+
+  return (
+    <div className="mt-6 border border-border bg-card p-6 lg:sticky lg:top-6" data-testid="share-panel">
+      <div className="flex items-center justify-between">
+        <div>
+          <div className="overline text-muted-foreground">Public link</div>
+          <div className="font-serif text-lg font-semibold mt-1 flex items-center gap-2">
+            <Link2 size={16} /> Share with customer
+          </div>
+        </div>
+        <Switch
+          checked={inv.share_enabled}
+          onCheckedChange={toggle}
+          disabled={saving}
+          data-testid="share-toggle"
+        />
+      </div>
+
+      {inv.share_enabled ? (
+        <>
+          <div className="mt-4 flex items-center gap-2">
+            <Input value={publicUrl} readOnly className="font-mono text-xs" data-testid="share-url-input" />
+            <Button variant="outline" size="icon" onClick={copy} data-testid="share-copy-btn"><Copy size={14} /></Button>
+            <a href={publicUrl} target="_blank" rel="noreferrer">
+              <Button variant="outline" size="icon" data-testid="share-open-btn"><ExternalLink size={14} /></Button>
+            </a>
+          </div>
+          <div className="mt-4">
+            <Label className="text-xs text-muted-foreground">Expires on (leave blank for never)</Label>
+            <Input
+              type="date"
+              value={expires}
+              min={new Date().toISOString().slice(0, 10)}
+              onChange={(e) => saveExpiry(e.target.value)}
+              className="mt-2"
+              data-testid="share-expires-input"
+            />
+            {inv.share_expires_at && (
+              <div className="mt-2 text-xs text-muted-foreground">
+                Link expires on <span className="font-mono">{fmtDate(inv.share_expires_at)}</span>
+              </div>
+            )}
+          </div>
+        </>
+      ) : (
+        <div className="mt-3 text-xs text-muted-foreground">
+          Enable to generate a read-only link your customer can open without signing in. The WhatsApp share message will include it automatically.
+        </div>
+      )}
     </div>
   );
 }

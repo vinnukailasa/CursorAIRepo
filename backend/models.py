@@ -143,6 +143,9 @@ class InvoiceOut(InvoiceBase):
     balance: float
     status: Literal["Draft", "Pending", "Partial", "Paid"] = "Pending"
     payments: List[Payment] = Field(default_factory=list)
+    share_enabled: bool = False
+    share_token: Optional[str] = ""
+    share_expires_at: Optional[str] = ""     # ISO date "YYYY-MM-DD" or ""
     created_at: str
     updated_at: str
 

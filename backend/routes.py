@@ -1,6 +1,7 @@
 """All API routes: auth, studio, customers, photographers, services, invoices, payments, dashboard, pdf."""
 import io
 import os
+import secrets
 import uuid
 import jwt
 import logging
@@ -9,7 +10,7 @@ from typing import List, Optional
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, Response, UploadFile
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from bson import ObjectId
 
 from auth import (
@@ -25,6 +26,7 @@ from models import (
     PhotographerCreate, PhotographerOut,
     ServiceCreate, ServiceOut,
     InvoiceCreate, InvoiceOut, PaymentCreate,
+    SubEvent, InvoiceService, Payment,
     DashboardStats,
 )
 import storage
@@ -466,6 +468,9 @@ async def _invoice_out(db, doc: dict) -> InvoiceOut:
         tax_percent=doc.get("tax_percent", 0.0),
         notes=doc.get("notes", ""),
         payments=doc.get("payments", []),
+        share_enabled=bool(doc.get("share_enabled", False)),
+        share_token=doc.get("share_token", "") or "",
+        share_expires_at=doc.get("share_expires_at", "") or "",
         created_at=doc.get("created_at", ""),
         updated_at=doc.get("updated_at", ""),
         **totals,
@@ -728,6 +733,12 @@ async def invoice_whatsapp(iid: str, request: Request, current: CurrentUser,
             f"The itemized invoice PDF is attached."
         )
 
+    # Append public share link if enabled
+    if doc.get("share_enabled") and doc.get("share_token"):
+        base = _public_base_url(request)
+        link = f"{base}/i/{doc['share_token']}"
+        message += f"\n\nView online: {link}"
+
     phone_digits = _digits_only((cust or {}).get("phone", ""))
     # Assume Indian numbers if 10 digits and no country prefix
     if len(phone_digits) == 10:
@@ -738,6 +749,161 @@ async def invoice_whatsapp(iid: str, request: Request, current: CurrentUser,
         message=message,
         wa_url=_wa_link(phone_digits, message),
     )
+
+
+# ============================================================
+# INVOICE PUBLIC SHARE LINK
+# ============================================================
+class InvoiceShareUpdate(BaseModel):
+    share_enabled: bool
+    share_expires_at: Optional[str] = ""  # ISO date "YYYY-MM-DD" or "" for never
+
+
+def _public_base_url(request: Request) -> str:
+    """Derive the public frontend URL from the incoming request headers (falls back to env)."""
+    env_url = os.environ.get("PUBLIC_APP_URL") or os.environ.get("REACT_APP_BACKEND_URL")
+    if env_url:
+        return env_url.rstrip("/")
+    proto = request.headers.get("x-forwarded-proto", request.url.scheme)
+    host = request.headers.get("x-forwarded-host") or request.headers.get("host") or request.url.hostname
+    return f"{proto}://{host}"
+
+
+def _share_expired(expires_at: str) -> bool:
+    if not expires_at:
+        return False
+    try:
+        exp = datetime.fromisoformat(expires_at[:10])
+        return exp.date() < date.today()
+    except Exception:
+        return False
+
+
+@router.put("/invoices/{iid}/share", response_model=InvoiceOut)
+async def update_invoice_share(iid: str, request: Request, body: InvoiceShareUpdate, current: CurrentUser):
+    db = request.app.state.db
+    existing = await db.invoices.find_one({"_id": ObjectId(iid), "studio_id": current["studio_id"]})
+    if not existing:
+        raise HTTPException(status_code=404, detail="Invoice not found")
+
+    update = {
+        "share_enabled": bool(body.share_enabled),
+        "share_expires_at": (body.share_expires_at or ""),
+        "updated_at": now_iso(),
+    }
+    if body.share_enabled and not existing.get("share_token"):
+        update["share_token"] = secrets.token_urlsafe(24)
+    # Never destroy the token on disable — reuse if re-enabled
+
+    res = await db.invoices.find_one_and_update(
+        {"_id": ObjectId(iid), "studio_id": current["studio_id"]},
+        {"$set": update},
+        return_document=True,
+    )
+    return await _invoice_out(db, res)
+
+
+# ---------- PUBLIC endpoints (no auth) ----------
+class PublicInvoice(BaseModel):
+    invoice_number: str
+    main_event_name: str
+    event_date: Optional[str] = ""
+    description: Optional[str] = ""
+    customer_name: str
+    sub_events: List[SubEvent] = Field(default_factory=list)
+    services: List[InvoiceService] = Field(default_factory=list)
+    discount: float
+    tax_percent: float
+    subtotal: float
+    tax_amount: float
+    total: float
+    paid: float
+    balance: float
+    status: str
+    payments: List[Payment] = Field(default_factory=list)
+    notes: Optional[str] = ""
+    studio: dict
+    photographers: dict  # id -> name
+    pdf_url: str
+    expires_at: Optional[str] = ""
+
+
+async def _load_public_invoice(db, token: str):
+    doc = await db.invoices.find_one({"share_token": token, "share_enabled": True})
+    if not doc:
+        raise HTTPException(status_code=404, detail="Invoice not found or not shared")
+    if _share_expired(doc.get("share_expires_at", "")):
+        raise HTTPException(status_code=410, detail="This invoice share link has expired")
+    return doc
+
+
+@router.get("/public/invoices/{token}", response_model=PublicInvoice)
+async def public_get_invoice(token: str, request: Request):
+    db = request.app.state.db
+    doc = await _load_public_invoice(db, token)
+    cust = await db.customers.find_one({"_id": ObjectId(doc["customer_id"])}) if doc.get("customer_id") else None
+    studio = await db.studios.find_one({"_id": ObjectId(doc["studio_id"])})
+    photog_docs = await db.photographers.find({"studio_id": doc["studio_id"]}).to_list(1000)
+    photog_map = {str(p["_id"]): p["name"] for p in photog_docs}
+
+    totals = _compute_totals(doc)
+    base = _public_base_url(request)
+    return PublicInvoice(
+        invoice_number=doc["invoice_number"],
+        main_event_name=doc["main_event_name"],
+        event_date=doc.get("event_date", ""),
+        description=doc.get("description", ""),
+        customer_name=(cust or {}).get("name", "-"),
+        sub_events=doc.get("sub_events", []),
+        services=doc.get("services", []),
+        discount=doc.get("discount", 0.0),
+        tax_percent=doc.get("tax_percent", 0.0),
+        payments=doc.get("payments", []),
+        notes=doc.get("notes", "") or "",
+        **totals,
+        studio={
+            "name": (studio or {}).get("name", ""),
+            "phone": (studio or {}).get("phone", ""),
+            "email": (studio or {}).get("email", ""),
+            "address": (studio or {}).get("address", ""),
+            "gstin": (studio or {}).get("gstin", ""),
+            "website": (studio or {}).get("website", ""),
+            "logo_url": f"{base}/api/public/invoices/{token}/logo" if (studio or {}).get("logo_path") else "",
+        },
+        photographers=photog_map,
+        pdf_url=f"{base}/api/public/invoices/{token}/pdf",
+        expires_at=doc.get("share_expires_at", "") or "",
+    )
+
+
+@router.get("/public/invoices/{token}/pdf")
+async def public_invoice_pdf(token: str, request: Request):
+    db = request.app.state.db
+    doc = await _load_public_invoice(db, token)
+    cust = await db.customers.find_one({"_id": ObjectId(doc["customer_id"])}) if doc.get("customer_id") else None
+    studio = await db.studios.find_one({"_id": ObjectId(doc["studio_id"])})
+    photog_docs = await db.photographers.find({"studio_id": doc["studio_id"]}).to_list(1000)
+    photog_map = {str(p["_id"]): p["name"] for p in photog_docs}
+    pdf_bytes = _render_invoice_pdf(doc, cust, studio, photog_map)
+    return StreamingResponse(
+        io.BytesIO(pdf_bytes),
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'inline; filename="{doc["invoice_number"]}.pdf"'},
+    )
+
+
+@router.get("/public/invoices/{token}/logo")
+async def public_invoice_logo(token: str, request: Request):
+    db = request.app.state.db
+    doc = await _load_public_invoice(db, token)
+    studio = await db.studios.find_one({"_id": ObjectId(doc["studio_id"])})
+    if not studio or not studio.get("logo_path"):
+        raise HTTPException(status_code=404, detail="No logo")
+    try:
+        data, ctype = storage.get_object(studio["logo_path"])
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"Storage error: {e}")
+    return Response(content=data, media_type=studio.get("logo_content_type") or ctype)
 
 
 def _render_invoice_pdf(inv: dict, cust: Optional[dict], studio: Optional[dict], photog_map: dict) -> bytes:
@@ -755,7 +921,7 @@ def _render_invoice_pdf(inv: dict, cust: Optional[dict], studio: Optional[dict],
     styles = getSampleStyleSheet()
     story = []
 
-    TERRA = colors.HexColor("#D94833")
+    TERRA = colors.HexColor("#0F4C93")  # cyanotype prussian blue (primary brand color)
     DARK = colors.HexColor("#0A0A0A")
     MUTED = colors.HexColor("#52525B")
 

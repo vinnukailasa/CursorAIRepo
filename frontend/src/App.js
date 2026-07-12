@@ -16,6 +16,7 @@ import Invoices from "@/pages/Invoices";
 import InvoiceForm from "@/pages/InvoiceForm";
 import InvoiceDetail from "@/pages/InvoiceDetail";
 import StudioSettings from "@/pages/StudioSettings";
+import PublicInvoice from "@/pages/PublicInvoice";
 
 function GuestOnly({ children }) {
   const { user, loading } = useAuth();
@@ -31,6 +32,7 @@ function App() {
         <BrowserRouter>
           <Routes>
             <Route path="/" element={<Landing />} />
+            <Route path="/i/:token" element={<PublicInvoice />} />
             <Route path="/login" element={<GuestOnly><Login /></GuestOnly>} />
             <Route path="/register" element={<GuestOnly><Register /></GuestOnly>} />
 

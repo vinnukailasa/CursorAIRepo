@@ -1,0 +1,46 @@
+{
+  "summary": "Iteration 3 testing of Aperture: (a) tokenized public share links per invoice — enable/disable/expiry, tenant isolation, token reuse on toggle-off, (b) unauthenticated public endpoints /api/public/invoices/{token}, /pdf, /logo with 200/404/410 semantics, (c) WhatsApp share+reminder messages auto-appending /i/<token>, (d) cyanotype prussian-blue (#0F4C93) palette swap. Backend: 15/15 new iter3 tests + 41/41 iter1+iter2 regression = 56/56 pass. Frontend: SharePanel toggle+expiry+copy verified against demo studio; PublicInvoice /i/<token> loads without auth in a fresh context; invalid token shows friendly 'Invoice unavailable' state; palette on landing / invoice detail / public page all render blue (rgb(15, 77, 149) = #0F4C95, matches CSS var 212 82% 32%). No critical bugs.",
+  "backend_issues": {
+    "critical": [],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_public_share.py",
+    "/app/backend/tests/test_studio_whatsapp.py",
+    "/app/backend/tests/backend_test.py",
+    "/app/test_reports/pytest/iter3_public_share.xml",
+    "/app/test_reports/pytest/iter3_regression.xml"
+  ],
+  "action_items": [
+    "OPTIONAL: PUT /api/invoices/{iid}/share does NOT validate the share_expires_at format (accepts any string). A bad string like 'not-a-date' silently persists and _share_expired returns False (bare except). Consider validating with Pydantic date type or a regex ^\\d{4}-\\d{2}-\\d{2}$ so garbage dates cannot disable the expiry check.",
+    "OPTIONAL: /api/public/invoices/{token} returns 404 for both 'unknown token' and 'toggled off' — the customer can't tell which. Consider a distinct error code (or the current friendly 'invalid or was disabled' message stays fine).",
+    "OPTIONAL: The public GET /api/public/invoices/{token} response leaks studio contact fields (phone/email/address/gstin) — intended, but if a studio wants to hide gstin/phone on the public page they can't. Consider adding public_visible_fields to studio profile.",
+    "OPTIONAL: routes.py is now ~1150 lines and still monolithic — split into auth/studio/invoices/pdf/public modules is overdue (raised in iter2 as well).",
+    "OPTIONAL: The public logo endpoint fetches from object storage per hit — cache on a CDN or add ETag / If-Modified-Since based on studio.logo_updated_at.",
+    "OPTIONAL: share_token is exposed on GET /api/invoices/{id} even when share_enabled=false; that is intentional (preserves token) but the frontend UI does not clearly warn 'toggle-off does not invalidate the token'. A small helper text under the toggle would prevent confusion."
+  ],
+  "critical_code_review_comments": [
+    "routes.py::update_invoice_share does not sanitize share_expires_at — a client sending an arbitrary string (or a datetime with a time part beyond YYYY-MM-DD) will be stored verbatim. _share_expired guards against parse errors by returning False, meaning an invalid expiry silently disables expiry. Prefer Pydantic `date` or an explicit regex validator.",
+    "routes.py::_public_base_url falls back to REACT_APP_BACKEND_URL from the environment; on production this is the correct external URL. However, if PUBLIC_APP_URL is set to a bare host without protocol the code will produce an invalid URL. Consider urllib.parse.urlparse to sanitize.",
+    "routes.py::_load_public_invoice performs share_enabled and expiry checks inline for both the JSON and PDF and Logo endpoints — good DRY. But the 3 endpoints re-query the studio and photographers separately; consider caching studio doc on the invoice payload after enable so the public page is a single DB round-trip.",
+    "The public share_token is generated via secrets.token_urlsafe(24) = 32 chars, URL-safe — good. But there is no rate-limit on /api/public/invoices/{token}: an attacker could enumerate tokens. Add slow-hash or IP rate-limit at ingress.",
+    "PublicInvoice.js uses axios directly (bypasses the auth interceptor) — correct. But it does not surface the specific error message from the backend for non-404/410 cases (falls back to a generic 'Failed to load invoice.') which is fine for privacy.",
+    "InvoiceDetail.js::SharePanel calls PUT /api/invoices/{id}/share on both toggle and expiry change; the expiry input dispatches via onChange so a partial date (e.g. '20') during typing will POST too — consider debounce.",
+    "storage.get_object is still a synchronous call inside async handlers (public and authenticated PDF + logo). Slow storage will block the event loop. Suggest run_in_executor or httpx.AsyncClient. Called out in iter2 review too."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_public_share.py (new — 15 tests across 4 classes: share fields on InvoiceOut, toggle behaviour + token reuse + tenant isolation, public JSON/PDF/logo endpoints incl. 404 disabled + 410 expired, WhatsApp link append/omit)"
+  ],
+  "success_rate": {"backend": "100% (56/56 = 15 new + 41 regression)", "frontend": "100% (SharePanel toggle+expiry+copy, PublicInvoice unauth render, invalid-token friendly error, palette all pass)"},
+  "test_credentials": "demo@studio.com / demo1234 (auto-seeded on startup)",
+  "seed_data_creation": "Each backend test class registers a fresh isolated studio via /api/auth/register (prefixes: ShareStudio*, ShareA/ShareB, PubShare, WAShareLink/WAShareOff/WAShareToggle). Customers prefixed TEST_ShareCust/TEST_PDFCust etc. Frontend Playwright reused the pre-existing INV-2026-0001 in demo studio (already Paid). Share token generated during test: ZcVD3SYMHGodZggYJoBIWei8L2c-j-wM (link now still enabled with expiry 2099-12-31 on that invoice — safe cosmetic leftover).",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Backend regression now spans three files: backend_test.py (iter1 core), test_studio_whatsapp.py (iter2 studio/logo/whatsapp/branded-pdf), test_public_share.py (iter3 share toggle + public endpoints + wa link append). All 56 tests pass in ~30s parallel. Run with `REACT_APP_BACKEND_URL=$(grep REACT_APP_BACKEND_URL /app/frontend/.env|cut -d= -f2) pytest backend/tests/ -v`. Frontend selectors used: share-panel, share-toggle, share-url-input, share-copy-btn, share-open-btn, share-expires-input, public-invoice-number, public-main-event, public-total, public-paid, public-balance, public-subtotal, public-status, public-download-pdf-btn, public-studio-name. PublicInvoice route is /i/:token (no /api or /app prefix). Palette CSS variable --primary is now `212 82% 32%` (hsl → rgb 15,77,149 ≈ #0F4C93). No red/orange tones remain except intentional destructive-red on Delete buttons.",
+  "rca of the issue": "No bugs. All acceptance criteria met: (1) PUT /share auto-generates token, preserves it on toggle-off (verified via test_toggle_off_keeps_token); (2) Tenant isolation on PUT /share returns 404 for other studios (test_share_tenant_isolation); (3) Public GET returns full payload with studio block including logo_url when logo uploaded (test_public_get_no_auth + test_public_logo_no_auth); (4) 404 semantics for invalid+disabled tokens, 410 for past expiry, 200 for future/empty expiry (test_public_disabled_returns_404, test_public_expired_returns_410, test_public_future_expiry_ok); (5) PDF endpoint returns %PDF bytes without auth (test_public_pdf_no_auth); (6) WhatsApp message contains /i/<token> only when share_enabled (test_share_message_appends_link_when_enabled + test_share_message_omits_link_when_disabled + test_share_message_omits_link_after_toggle_off); (7) Frontend SharePanel toggles + expiry persistence + toggle-off/on token reuse all verified; PublicInvoice renders read-only view without auth headers, invalid token shows 'Invoice unavailable' friendly state (not raw JSON); (8) Palette swap complete — primary CSS var resolves to rgb(15,77,149) ≈ #0F4C93 (prussian blue) on landing, dashboard, invoices, invoice detail, and public invoice pages."
+}

@@ -1,0 +1,130 @@
+{
+  "theme": "light",
+  "archetype": "Swiss & High-Contrast with Luxury elements",
+  "typography": {
+    "headings": {
+      "fontFamily": "Cabinet Grotesk, sans-serif",
+      "weights": ["400", "800"],
+      "usage": "Use font-black for massive impact on marketing, font-normal for structural dashboard headers.",
+      "tracking": "tracking-tight"
+    },
+    "body": {
+      "fontFamily": "Manrope, sans-serif",
+      "weights": ["400", "500", "600"],
+      "usage": "High legibility for dense tables, invoices, and payment tracking.",
+      "tracking": "tracking-normal"
+    },
+    "hierarchy": {
+      "h1": "text-4xl sm:text-5xl lg:text-6xl",
+      "h2": "text-2xl sm:text-3xl lg:text-4xl",
+      "h3": "text-xl sm:text-2xl",
+      "h4": "text-lg sm:text-xl",
+      "body": "text-base",
+      "small": "text-sm",
+      "overline": "text-xs uppercase tracking-[0.2em]"
+    }
+  },
+  "colors": {
+    "background": {
+      "main": "#FAFAFA",
+      "card": "#FFFFFF",
+      "surface": "#F4F4F5"
+    },
+    "text": {
+      "primary": "#0A0A0A",
+      "secondary": "#52525B",
+      "muted": "#A1A1AA"
+    },
+    "primary": {
+      "DEFAULT": "#D94833",
+      "hover": "#C03E2B",
+      "foreground": "#FFFFFF",
+      "description": "Terracotta/Kumkum red. Subtle nod to Indian wedding context while remaining high-end."
+    },
+    "status": {
+      "paid": "#2E7D32",
+      "pending": "#F57F17",
+      "overdue": "#B91C1C"
+    },
+    "border": "#E4E4E7"
+  },
+  "visual_enhancers": {
+    "surfaces": "Grid Borders (The 'Technical' Look). Expose the skeleton. Dashboards should use 1px solid borders border-border/40 for a crisp, structural feel. Avoid muddy shadows.",
+    "borders": "Sharp edges or minimal rounding (rounded-sm or max rounded-md 8px).",
+    "glassmorphism": "If used (e.g., sticky headers), use backdrop-blur-xl bg-white/80 with a 1px border-b border-border/40. NO fully transparent backgrounds over content.",
+    "shadows": "Minimal. Rely on 1px borders instead of drop shadows to define depth, enhancing the brutalist/clean SaaS feel."
+  },
+  "components": {
+    "strategy": "Shadcn UI (HTML + Tailwind). Customize heavily.",
+    "buttons": "Flat, pill-shaped or sharp rectangular. High contrast. Primary uses bg-[#D94833] text-white hover:bg-[#C03E2B].",
+    "cards": "Cardless or flat cards with 1px border. No drop shadows. Internal padding p-6 or p-8.",
+    "tables": "Dense, F-pattern layout. Perfect for invoice line items (Services: Candid Photography, Cinematography). Use left-alignment for text, right-alignment for INR (₹) amounts.",
+    "inputs": "Shadcn inputs, flat with clear borders. focus:ring-2 focus:ring-[#D94833]/20 focus:border-[#D94833]."
+  },
+  "grids": {
+    "marketing": "MODE A: Tetris Grid. Asymmetrical grid-cols-1 md:grid-cols-12 gap-8.",
+    "dashboard": "MODE B: High Density Grid. grid-cols-1 md:grid-cols-4 gap-6. Summary widgets span 1, primary charts span 2-3."
+  },
+  "layouts": {
+    "marketing": "Generous spacing (py-24, gap-12). Hero section with bold typography and overlapping imagery.",
+    "dashboard": "Top-Left North Star metric (Total Outstanding Balance). Modular widgets. Real-time updates. Indian date format (DD/MM/YYYY).",
+    "invoices": "Clear separation of Main Event, Sub-events (Haldi, Sangeet), Services, Photographers Assigned, and Payment History."
+  },
+  "motion": {
+    "interactions": "Hover states on all interactive elements (e.g. hover:-translate-y-1).",
+    "transitions": "Use specific properties: transition: transform 0.2s ease, opacity 0.2s ease. NO transition: all.",
+    "lists": "Staggered entrance animations for invoice rows."
+  },
+  "accessibility": {
+    "contrast": "Ensure APCA contrast ratios. Normal text > 4.5:1. Never use gray-on-gray.",
+    "testing": "All interactive elements MUST include data-testid. Example: data-testid='create-invoice-button'.",
+    "focus": "Clear focus rings on all inputs."
+  },
+  "media": {
+    "images": "Use high-quality wedding and photography equipment imagery.",
+    "aspect_ratios": "Hero imagery max-h-[80vh] on mobile.",
+    "overlays": "bg-black/30 for dark mode hero, bg-white/30 for light mode. Never pure black."
+  },
+  "image_urls": {
+    "landing_hero": {
+      "url": "https://images.unsplash.com/photo-1549981832-2ba2ee913334",
+      "description": "Woman holding DSLR camera, modern photography studio feel."
+    },
+    "features_equipment": {
+      "url": "https://images.unsplash.com/photo-1431068799455-80bae0caf685",
+      "description": "Organized knolling of camera equipment, representing management and tracking."
+    },
+    "indian_wedding_context": {
+      "url": "https://images.unsplash.com/photo-1665960213508-48f07086d49c",
+      "description": "Man and woman in traditional Indian attire for event portfolio."
+    },
+    "candid_event": {
+      "url": "https://images.unsplash.com/photo-1665960211264-5e0a7112bacd",
+      "description": "Candid bride in red dress for sub-event examples."
+    }
+  },
+  "3d_libraries": {
+    "recommendation": "Not highly recommended for the dense data dashboard, but can use Framer Motion 3D or react-spring-parallax on the marketing landing page to give depth to overlapping photography portfolios."
+  },
+  "instructions_to_main_agent": [
+    "You are building a B2B SaaS for Indian Photography Studios in React/Tailwind (.js files).",
+    "Use INR (₹) for all currency values and DD/MM/YYYY for dates.",
+    "Implement context-specific sub-events like 'Haldi', 'Sangeet', 'Reception'.",
+    "Implement partial payments tracking natively in the UI (Advance, Part Payment, Balance).",
+    "Do NOT use HTML input type='date', use Shadcn DatePicker or custom calendar.",
+    "Do NOT use HTML <select>, use Shadcn Select/DropdownMenu.",
+    "Use 'sonner' for all toast notifications.",
+    "Include 'data-testid' on ALL buttons, inputs, links, and key UI elements (e.g., data-testid='add-sub-event-btn').",
+    "Never use fully transparent backgrounds for headers or overlays that have content under them."
+  ],
+  "UNIVERSAL_GUIDELINES_FOR_MAIN_AGENT": [
+    "Avoid 'AI slop' aesthetic: No generic centered layouts, simplistic purple/blue gradients, or emoji icons.",
+    "Use Phosphor Icons or Lucide-react. Do not use emojis.",
+    "Write code for .js files, NOT .tsx files.",
+    "Apply transitions specifically (e.g., 'transition-colors duration-200' in Tailwind) instead of 'transition-all'.",
+    "Never center-align the main App container (.App { text-align: center }). Use left-alignment for standard text reading flow.",
+    "Provide 2-3x more spacing (p-6, p-8, py-12) than standard templates.",
+    "Ensure hover states explicitly define text color (hover:bg-primary hover:text-white).",
+    "Do NOT use placeholder image URLs. Use the provided unsplash URLs."
+  ]
+}

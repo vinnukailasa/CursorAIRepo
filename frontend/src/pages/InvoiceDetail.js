@@ -11,7 +11,7 @@ import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
 import {
-  Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogTrigger,
+  Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter, DialogTrigger,
 } from "@/components/ui/dialog";
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
@@ -243,7 +243,10 @@ export default function InvoiceDetail() {
                   </Button>
                 </DialogTrigger>
                 <DialogContent data-testid="payment-dialog">
-                  <DialogHeader><DialogTitle>Record payment</DialogTitle></DialogHeader>
+                  <DialogHeader>
+                    <DialogTitle>Record payment</DialogTitle>
+                    <DialogDescription>Log an advance or part-payment for this invoice.</DialogDescription>
+                  </DialogHeader>
                   <div className="grid grid-cols-2 gap-4 py-2">
                     <div>
                       <Label>Amount (₹)</Label>

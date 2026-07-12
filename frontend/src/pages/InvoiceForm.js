@@ -10,7 +10,6 @@ import { Textarea } from "@/components/ui/textarea";
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
-import { Checkbox } from "@/components/ui/checkbox";
 import { Plus, Trash2, Save, ArrowLeft } from "lucide-react";
 
 const SUB_EVENT_PRESETS = ["Haldi", "Mehendi", "Sangeet", "Wedding", "Reception", "Engagement", "Pre-Wedding Shoot", "Birthday", "Naming Ceremony"];
@@ -245,17 +244,25 @@ export default function InvoiceForm() {
                           {photographers.map((p) => {
                             const active = se.assigned_photographer_ids.includes(p.id);
                             return (
-                              <button
-                                type="button"
+                              <span
+                                role="button"
+                                tabIndex={0}
                                 key={p.id}
                                 onClick={() => togglePhotog(i, p.id)}
+                                onKeyDown={(e) => {
+                                  if (e.key === "Enter" || e.key === " ") {
+                                    e.preventDefault();
+                                    togglePhotog(i, p.id);
+                                  }
+                                }}
                                 data-testid={`sub-photog-${i}-${p.id}`}
-                                className={`inline-flex items-center gap-2 px-3 py-1.5 text-xs rounded-full border transition-colors duration-150 ${
+                                className={`inline-flex items-center gap-2 px-3 py-1.5 text-xs rounded-full border cursor-pointer select-none transition-colors duration-150 ${
                                   active ? "bg-primary text-primary-foreground border-primary" : "bg-background border-border hover:bg-secondary"
                                 }`}
                               >
-                                <Checkbox checked={active} className="pointer-events-none h-3 w-3" /> {p.name}
-                              </button>
+                                <span className={`h-3 w-3 rounded-sm border ${active ? "bg-primary-foreground/90 border-primary-foreground" : "border-border"}`} />
+                                {p.name}
+                              </span>
                             );
                           })}
                         </div>

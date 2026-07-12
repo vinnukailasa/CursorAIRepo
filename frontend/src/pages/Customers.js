@@ -6,7 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import {
-  Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogTrigger,
+  Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter, DialogTrigger,
 } from "@/components/ui/dialog";
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
@@ -77,6 +77,7 @@ export default function Customers() {
           <DialogContent data-testid="customer-dialog">
             <DialogHeader>
               <DialogTitle>{editing ? "Edit customer" : "Add customer"}</DialogTitle>
+              <DialogDescription>Contact details used on invoices and receipts.</DialogDescription>
             </DialogHeader>
             <div className="grid grid-cols-2 gap-4 py-2">
               <div className="col-span-2">

@@ -6,7 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import {
-  Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogTrigger,
+  Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter, DialogTrigger,
 } from "@/components/ui/dialog";
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
@@ -67,7 +67,10 @@ export default function Services() {
             </Button>
           </DialogTrigger>
           <DialogContent data-testid="service-dialog">
-            <DialogHeader><DialogTitle>{editing ? "Edit service" : "Add service"}</DialogTitle></DialogHeader>
+            <DialogHeader>
+              <DialogTitle>{editing ? "Edit service" : "Add service"}</DialogTitle>
+              <DialogDescription>Reusable line item — price can still be overridden per invoice.</DialogDescription>
+            </DialogHeader>
             <div className="grid grid-cols-2 gap-4 py-2">
               <div className="col-span-2"><Label>Name</Label>
                 <Input value={form.name} onChange={upd("name")} data-testid="svc-name-input" className="mt-2" />

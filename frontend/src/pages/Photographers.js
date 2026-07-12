@@ -6,7 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import {
-  Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogTrigger,
+  Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter, DialogTrigger,
 } from "@/components/ui/dialog";
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
@@ -71,7 +71,10 @@ export default function Photographers() {
             </Button>
           </DialogTrigger>
           <DialogContent data-testid="photog-dialog">
-            <DialogHeader><DialogTitle>{editing ? "Edit photographer" : "Add photographer"}</DialogTitle></DialogHeader>
+            <DialogHeader>
+              <DialogTitle>{editing ? "Edit photographer" : "Add photographer"}</DialogTitle>
+              <DialogDescription>Team members you can assign to sub-events on any invoice.</DialogDescription>
+            </DialogHeader>
             <div className="grid grid-cols-2 gap-4 py-2">
               <div className="col-span-2"><Label>Name</Label>
                 <Input value={form.name} onChange={upd("name")} data-testid="ph-name-input" className="mt-2" />

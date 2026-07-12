@@ -25,6 +25,16 @@ export function AuthProvider({ children }) {
     }
   }, []);
 
+  const refreshUser = useCallback(async () => {
+    try {
+      const { data } = await api.get("/auth/me");
+      setUser(data);
+      return data;
+    } catch {
+      return null;
+    }
+  }, []);
+
   useEffect(() => {
     check();
   }, [check]);
@@ -49,7 +59,7 @@ export function AuthProvider({ children }) {
   };
 
   return (
-    <AuthCtx.Provider value={{ user, loading, login, register, logout, apiErr }}>
+    <AuthCtx.Provider value={{ user, loading, login, register, logout, refreshUser, apiErr }}>
       {children}
     </AuthCtx.Provider>
   );

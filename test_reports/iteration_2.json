@@ -1,0 +1,51 @@
+{
+  "summary": "Iteration 2 testing of Aperture: Studio profile (GET/PUT/logo upload/view/delete/tenant isolation), WhatsApp deep-link endpoints (share + reminder + phone auto-91 prefix + isolation), and branded invoice PDF. Backend: 16/16 new tests + 25/25 iteration-1 regression tests pass (41/41 total). Frontend: /app/settings edit + save + logo upload + sidebar logo, invoice detail Share button (always visible), Send reminder button (visible only when balance > 0, hidden when Paid) — all verified end-to-end via Playwright. No critical bugs.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "GET /api/invoices/{iid}/whatsapp?kind=bogus", "issue": "Returns 422 (FastAPI Query pattern validation). Acceptable but a 400 with a friendlier error message would be nicer for API consumers."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "AppShell sidebar logo box", "issues": ["When the uploaded logo is transparent or very small (e.g. 1x1 test PNG), the sidebar logo tile appears blank because the fallback camera icon is replaced by the <img>. Consider showing the camera icon overlay when the image fails to load or when logo_updated_at is very recent but bytes==0."]},
+      {"screen": "StudioSettings > logo preview", "issues": ["Same as above — the aspect-square preview is empty for tiny/transparent logos. Cosmetic only."]},
+      {"screen": "Studio settings header", "issues": ["'Save changes' button uses `data-testid=save-studio-btn` which is fine, but consider disabling until dirty (any field changed) to prevent accidental resaves that no-op."]}
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_studio_whatsapp.py",
+    "/app/backend/tests/backend_test.py",
+    "/app/test_reports/pytest/iter2_studio_whatsapp.xml",
+    "/app/test_reports/pytest/iter2_regression.xml"
+  ],
+  "action_items": [
+    "OPTIONAL a11y: Same nested-<button> + missing DialogDescription warnings from iteration 1 still present on some dialogs — carry-over.",
+    "OPTIONAL UX: If the logo file is >2 MB the frontend already blocks it client-side; but very small/transparent images render as empty tiles both in sidebar and preview. Consider an onLoad size check + fallback icon.",
+    "OPTIONAL DX: Consider consolidating _seed_default_services and the demo-seed logic into a single lifespan handler now that services are also seeded on new registrations.",
+    "OPTIONAL API: /api/invoices/{iid}/whatsapp?kind=bogus returns 422 from FastAPI validator — could be reshaped to 400 with { detail: 'kind must be share|reminder' } for a nicer API surface."
+  ],
+  "critical_code_review_comments": [
+    "routes.py has grown to ~980 lines and now mixes auth, studio profile, logo upload+download, customers/photographers/services CRUD, invoices, payments, dashboard, PDF rendering, and WhatsApp helpers. Strongly recommend splitting into modules (auth.py, studio.py, invoices.py, pdf.py, dashboard.py, whatsapp.py) — file size and mixed concerns are the biggest maintainability risk.",
+    "storage.py silently retries on 403 once but has no exponential back-off and no auth retry cap; a persistently rotated storage key could produce infinite failures under load. Also, put_object/get_object are synchronous requests inside async FastAPI handlers — use httpx.AsyncClient or run in threadpool.",
+    "storage.get_object is called synchronously inside _render_invoice_pdf on the request event loop; a slow object-storage read will block the FastAPI worker. Consider caching logo bytes in memory (or on the studio doc) with an ETag / logo_updated_at gate.",
+    "server.py still uses deprecated @app.on_event('startup'/'shutdown') — should migrate to FastAPI lifespan context manager (FastAPI ≥ 0.109).",
+    "invoice_whatsapp uses `phone.split(' ')[0]` on customer.name to derive first name — a customer named 'A. R. Rahman' would resolve to 'A.' which reads a bit odd. Minor.",
+    "The 10-digit → India +91 auto-prefix is silently assumed. If a studio is outside India this will produce wrong numbers. Consider making the country code configurable per studio (studio.default_country_code).",
+    "Access control on /api/studio/logo/view is by JWT only. The URL, once shared or leaked, does not scope to a specific logo path — but since the token embeds studio_id and the endpoint looks up the studio's own logo, this is safe. Just document it.",
+    "PUT /api/studio replaces all fields (no partial update). If future callers PATCH only phone, they'd wipe other fields. Fine for the current UI (which always sends all fields), but worth a PATCH endpoint later.",
+    "_render_invoice_pdf embeds logo bytes on every PDF request; consider caching the ImageReader or pre-scaled logo bytes on the studio doc after upload to skip re-fetching from object storage per PDF."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_studio_whatsapp.py (new — 16 tests)"
+  ],
+  "success_rate": {"backend": "100% (41/41 = 16 new + 25 regression)", "frontend": "100% (all iteration-2 flows verified)"},
+  "test_credentials": "demo@studio.com / demo1234 (auto-seeded on startup)",
+  "seed_data_creation": "Each test class registers a fresh isolated studio via /api/auth/register (prefixes: IterStudio*, LogoStudio*, StA/StB, WAStudio*, WAOther*, PDFStudio*). Customers/photographers prefixed with TEST_. Playwright frontend test also created 'UnpaidCust' + INV-2026-0002 'Reminder Test Event' under the demo studio and cleaned the invoice up at the end; the UnpaidCust customer remains but is prefix-marked.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Backend regression suite now spans two files: /app/backend/tests/backend_test.py (iter1: auth, tenant isolation, customers/photographers/services CRUD, invoice + payments ledger, PDF, dashboard) and /app/backend/tests/test_studio_whatsapp.py (iter2: studio profile GET/PUT, logo upload/view/delete, tenant isolation, WhatsApp share+reminder+91-prefix+404-isolation, branded-PDF size growth). Both run against REACT_APP_BACKEND_URL. Frontend uses data-testid selectors: nav-settings, studio-{name,phone,email,address,gstin,website,footer}-input, save-studio-btn, upload-logo-btn, logo-file-input, logo-preview, remove-logo-btn, confirm-remove-logo-btn, share-whatsapp-btn, send-reminder-btn. window.open(wa.me/...) is exercised in tests by stubbing window.open and intercepting the /api/invoices/*/whatsapp response via page.route.",
+  "rca of the issue": "No bugs found. Cosmetic-only observation: uploading a 1x1 transparent test PNG makes the sidebar & preview logo tiles look empty because there is no 'has image but tiny' fallback — this is expected behaviour and not a regression. All acceptance criteria from the review request are met: studio profile CRUD, logo upload to Emergent object storage with header OR ?auth= query fetch, PDF grows after branding (before ~= 3-4 KB, after > before), share/reminder messages formatted correctly, phone auto-prefix 91 for 10-digit numbers, reminder button conditional on balance>0, tenant isolation enforced on studio, invoice, and logo endpoints."
+}

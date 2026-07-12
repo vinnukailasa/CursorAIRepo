@@ -15,6 +15,7 @@ import Services from "@/pages/Services";
 import Invoices from "@/pages/Invoices";
 import InvoiceForm from "@/pages/InvoiceForm";
 import InvoiceDetail from "@/pages/InvoiceDetail";
+import StudioSettings from "@/pages/StudioSettings";
 
 function GuestOnly({ children }) {
   const { user, loading } = useAuth();
@@ -41,6 +42,7 @@ function App() {
             <Route path="/app/invoices/new" element={<ProtectedRoute><AppShell><InvoiceForm /></AppShell></ProtectedRoute>} />
             <Route path="/app/invoices/:id" element={<ProtectedRoute><AppShell><InvoiceDetail /></AppShell></ProtectedRoute>} />
             <Route path="/app/invoices/:id/edit" element={<ProtectedRoute><AppShell><InvoiceForm /></AppShell></ProtectedRoute>} />
+            <Route path="/app/settings" element={<ProtectedRoute><AppShell><StudioSettings /></AppShell></ProtectedRoute>} />
 
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>

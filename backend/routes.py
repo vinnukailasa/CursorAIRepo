@@ -1,11 +1,15 @@
-"""All API routes: auth, customers, photographers, services, invoices, payments, dashboard, pdf."""
+"""All API routes: auth, studio, customers, photographers, services, invoices, payments, dashboard, pdf."""
 import io
+import os
 import uuid
+import jwt
+import logging
 from datetime import datetime, timezone, date
 from typing import List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, Response, UploadFile
 from fastapi.responses import StreamingResponse
+from pydantic import BaseModel
 from bson import ObjectId
 
 from auth import (
@@ -13,6 +17,7 @@ from auth import (
     verify_password,
     create_access_token,
     CurrentUser,
+    decode_token,
 )
 from models import (
     RegisterRequest, LoginRequest, AuthResponse, UserOut,
@@ -22,6 +27,13 @@ from models import (
     InvoiceCreate, InvoiceOut, PaymentCreate,
     DashboardStats,
 )
+import storage
+
+logger = logging.getLogger(__name__)
+APP_NAME = os.environ.get("APP_NAME", "aperture-invoice")
+
+ALLOWED_LOGO_TYPES = {"image/png", "image/jpeg", "image/jpg", "image/webp"}
+MAX_LOGO_BYTES = 2 * 1024 * 1024  # 2 MB
 
 router = APIRouter(prefix="/api")
 
@@ -99,6 +111,142 @@ async def me(current: CurrentUser):
         studio_id=u["studio_id"], studio_name=u.get("studio_name", ""),
         role=u.get("role", "owner"),
     )
+
+
+# ============================================================
+# STUDIO PROFILE
+# ============================================================
+class StudioProfileUpdate(BaseModel):
+    name: str
+    phone: Optional[str] = ""
+    email: Optional[str] = ""
+    address: Optional[str] = ""
+    gstin: Optional[str] = ""
+    website: Optional[str] = ""
+    footer_note: Optional[str] = ""
+
+
+class StudioProfileOut(StudioProfileUpdate):
+    id: str
+    logo_path: Optional[str] = ""
+    logo_updated_at: Optional[str] = ""
+
+
+def _studio_out(doc: dict) -> StudioProfileOut:
+    return StudioProfileOut(
+        id=str(doc["_id"]),
+        name=doc.get("name", ""),
+        phone=doc.get("phone", ""),
+        email=doc.get("email", ""),
+        address=doc.get("address", ""),
+        gstin=doc.get("gstin", ""),
+        website=doc.get("website", ""),
+        footer_note=doc.get("footer_note", ""),
+        logo_path=doc.get("logo_path", ""),
+        logo_updated_at=doc.get("logo_updated_at", ""),
+    )
+
+
+@router.get("/studio", response_model=StudioProfileOut)
+async def get_studio(request: Request, current: CurrentUser):
+    db = request.app.state.db
+    doc = await db.studios.find_one({"_id": ObjectId(current["studio_id"])})
+    if not doc:
+        raise HTTPException(status_code=404, detail="Studio not found")
+    return _studio_out(doc)
+
+
+@router.put("/studio", response_model=StudioProfileOut)
+async def update_studio(request: Request, body: StudioProfileUpdate, current: CurrentUser):
+    db = request.app.state.db
+    payload = body.model_dump()
+    payload["updated_at"] = now_iso()
+    res = await db.studios.find_one_and_update(
+        {"_id": ObjectId(current["studio_id"])},
+        {"$set": payload},
+        return_document=True,
+    )
+    if not res:
+        raise HTTPException(status_code=404, detail="Studio not found")
+    # Keep the denormalized studio_name on the owner user in sync
+    await db.users.update_many(
+        {"studio_id": current["studio_id"]},
+        {"$set": {"studio_name": res["name"]}},
+    )
+    return _studio_out(res)
+
+
+@router.post("/studio/logo", response_model=StudioProfileOut)
+async def upload_studio_logo(request: Request, current: CurrentUser, file: UploadFile = File(...)):
+    if file.content_type not in ALLOWED_LOGO_TYPES:
+        raise HTTPException(status_code=400, detail="Only PNG, JPG or WEBP images are allowed")
+    data = await file.read()
+    if len(data) > MAX_LOGO_BYTES:
+        raise HTTPException(status_code=400, detail="Logo must be under 2 MB")
+    if not data:
+        raise HTTPException(status_code=400, detail="Empty file")
+
+    ext = (file.filename or "").rsplit(".", 1)[-1].lower() if file.filename and "." in file.filename else "png"
+    if ext not in ("png", "jpg", "jpeg", "webp"):
+        ext = "png"
+    path = f"{APP_NAME}/logos/{current['studio_id']}/{uuid.uuid4()}.{ext}"
+    try:
+        storage.put_object(path, data, file.content_type)
+    except Exception as e:
+        logger.exception("Storage upload failed")
+        raise HTTPException(status_code=502, detail=f"Storage upload failed: {e}")
+
+    db = request.app.state.db
+    res = await db.studios.find_one_and_update(
+        {"_id": ObjectId(current["studio_id"])},
+        {"$set": {
+            "logo_path": path,
+            "logo_content_type": file.content_type,
+            "logo_updated_at": now_iso(),
+        }},
+        return_document=True,
+    )
+    return _studio_out(res)
+
+
+@router.delete("/studio/logo", response_model=StudioProfileOut)
+async def delete_studio_logo(request: Request, current: CurrentUser):
+    db = request.app.state.db
+    res = await db.studios.find_one_and_update(
+        {"_id": ObjectId(current["studio_id"])},
+        {"$set": {"logo_path": "", "logo_content_type": "", "logo_updated_at": now_iso()}},
+        return_document=True,
+    )
+    if not res:
+        raise HTTPException(status_code=404, detail="Studio not found")
+    return _studio_out(res)
+
+
+@router.get("/studio/logo/view")
+async def view_studio_logo(request: Request, auth: Optional[str] = Query(None)):
+    """Serve the logo. Accepts either Authorization header OR ?auth=<token> so <img> can render."""
+    # Resolve token: header first, fallback query
+    header = request.headers.get("Authorization", "")
+    token = header[7:] if header.startswith("Bearer ") else (auth or "")
+    if not token:
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    try:
+        payload = decode_token(token)
+    except jwt.PyJWTError:
+        raise HTTPException(status_code=401, detail="Invalid token")
+    studio_id = payload.get("studio_id")
+    if not studio_id:
+        raise HTTPException(status_code=401, detail="Invalid token")
+
+    db = request.app.state.db
+    studio = await db.studios.find_one({"_id": ObjectId(studio_id)})
+    if not studio or not studio.get("logo_path"):
+        raise HTTPException(status_code=404, detail="No logo")
+    try:
+        data, ctype = storage.get_object(studio["logo_path"])
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"Storage error: {e}")
+    return Response(content=data, media_type=studio.get("logo_content_type") or ctype)
 
 
 # ============================================================
@@ -531,6 +679,67 @@ async def invoice_pdf(iid: str, request: Request, current: CurrentUser):
     )
 
 
+# ---------- WhatsApp message helpers ----------
+class WhatsappMessageOut(BaseModel):
+    phone: str            # digits only, no + or spaces
+    message: str          # already URL-safe when concatenated
+    wa_url: str           # ready-to-open wa.me deep link
+
+
+def _digits_only(s: str) -> str:
+    return "".join(ch for ch in (s or "") if ch.isdigit())
+
+
+def _wa_link(phone_digits: str, message: str) -> str:
+    from urllib.parse import quote
+    if phone_digits:
+        return f"https://wa.me/{phone_digits}?text={quote(message)}"
+    # No phone — open picker
+    return f"https://wa.me/?text={quote(message)}"
+
+
+@router.get("/invoices/{iid}/whatsapp", response_model=WhatsappMessageOut)
+async def invoice_whatsapp(iid: str, request: Request, current: CurrentUser,
+                           kind: str = Query("share", pattern="^(share|reminder)$")):
+    db = request.app.state.db
+    doc = await db.invoices.find_one({"_id": ObjectId(iid), "studio_id": current["studio_id"]})
+    if not doc:
+        raise HTTPException(status_code=404, detail="Invoice not found")
+    cust = await db.customers.find_one({"_id": ObjectId(doc["customer_id"])}) if doc.get("customer_id") else None
+    studio = await db.studios.find_one({"_id": ObjectId(current["studio_id"])})
+
+    t = _compute_totals(doc)
+    studio_name = (studio or {}).get("name", "our studio")
+    cust_name = (cust or {}).get("name", "").split(" ")[0] or "there"
+    inv_no = doc.get("invoice_number", "")
+    event = doc.get("main_event_name", "your event")
+
+    if kind == "reminder":
+        message = (
+            f"Namaste {cust_name}, this is a gentle reminder from *{studio_name}*.\n"
+            f"Invoice {inv_no} for *{event}* has a pending balance of ₹{t['balance']:,.0f}.\n"
+            f"Whenever convenient, please share the payment. Thank you! 🙏"
+        )
+    else:
+        message = (
+            f"Hi {cust_name}, thanks for booking with *{studio_name}* 🎉\n"
+            f"Sharing your invoice {inv_no} for *{event}*.\n"
+            f"Total ₹{t['total']:,.0f} · Paid ₹{t['paid']:,.0f} · Balance ₹{t['balance']:,.0f}.\n"
+            f"The itemized invoice PDF is attached."
+        )
+
+    phone_digits = _digits_only((cust or {}).get("phone", ""))
+    # Assume Indian numbers if 10 digits and no country prefix
+    if len(phone_digits) == 10:
+        phone_digits = "91" + phone_digits
+
+    return WhatsappMessageOut(
+        phone=phone_digits,
+        message=message,
+        wa_url=_wa_link(phone_digits, message),
+    )
+
+
 def _render_invoice_pdf(inv: dict, cust: Optional[dict], studio: Optional[dict], photog_map: dict) -> bytes:
     from reportlab.lib.pagesizes import A4
     from reportlab.lib import colors
@@ -560,11 +769,46 @@ def _render_invoice_pdf(inv: dict, cust: Optional[dict], studio: Optional[dict],
                                 fontSize=10, textColor=DARK, leading=14)
 
     studio_name = (studio or {}).get("name", "Photography Studio")
+    studio_address = (studio or {}).get("address", "")
+    studio_phone = (studio or {}).get("phone", "")
+    studio_email = (studio or {}).get("email", "")
+    studio_gstin = (studio or {}).get("gstin", "")
+    studio_website = (studio or {}).get("website", "")
+
+    # Try to fetch logo
+    logo_img = None
+    logo_path = (studio or {}).get("logo_path", "")
+    if logo_path:
+        try:
+            from reportlab.platypus import Image as RLImage
+            from reportlab.lib.utils import ImageReader
+            data, _ = storage.get_object(logo_path)
+            ir = ImageReader(io.BytesIO(data))
+            iw, ih = ir.getSize()
+            max_w, max_h = 40 * mm, 20 * mm
+            scale = min(max_w / iw, max_h / ih)
+            logo_img = RLImage(io.BytesIO(data), width=iw * scale, height=ih * scale)
+            logo_img.hAlign = "LEFT"
+        except Exception as e:
+            logger.warning("Failed to embed logo: %s", e)
+
+    studio_info_lines = [Paragraph(f"<b>{studio_name}</b>", h_style)]
+    meta_bits = []
+    if studio_address: meta_bits.append(studio_address.replace("\n", "<br/>"))
+    contact_line = " · ".join([x for x in [studio_phone, studio_email] if x])
+    if contact_line: meta_bits.append(contact_line)
+    if studio_website: meta_bits.append(studio_website)
+    if studio_gstin: meta_bits.append(f"GSTIN {studio_gstin}")
+    if meta_bits:
+        studio_info_lines.append(Spacer(1, 3))
+        studio_info_lines.append(Paragraph("<br/>".join(meta_bits), sub_style))
+
+    left_header = [logo_img, Spacer(1, 6), *studio_info_lines] if logo_img else studio_info_lines
     header_data = [[
-        Paragraph(f"<b>{studio_name}</b>", h_style),
+        left_header,
         Paragraph(f"<b>INVOICE</b><br/><font size=8 color='#52525B'>{inv['invoice_number']}</font>", h_style),
     ]]
-    ht = Table(header_data, colWidths=[100 * mm, 74 * mm])
+    ht = Table(header_data, colWidths=[110 * mm, 64 * mm])
     ht.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"), ("ALIGN", (1, 0), (1, 0), "RIGHT")]))
     story.append(ht)
     story.append(Spacer(1, 4))
@@ -715,10 +959,11 @@ def _render_invoice_pdf(inv: dict, cust: Optional[dict], studio: Optional[dict],
 
     story.append(HRFlowable(width="100%", thickness=0.5, color=colors.HexColor("#E4E4E7")))
     story.append(Spacer(1, 6))
-    story.append(Paragraph(
-        f"Thank you for choosing {studio_name}. Generated on {_fmt_date(datetime.now(timezone.utc).isoformat())}.",
-        sub_style,
-    ))
+    footer_bits = []
+    if (studio or {}).get("footer_note"):
+        footer_bits.append(studio["footer_note"])
+    footer_bits.append(f"Thank you for choosing {studio_name}. Generated on {_fmt_date(datetime.now(timezone.utc).isoformat())}.")
+    story.append(Paragraph(" · ".join(footer_bits), sub_style))
 
     doc.build(story)
     return buf.getvalue()

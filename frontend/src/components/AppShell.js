@@ -1,7 +1,9 @@
 import { NavLink, useNavigate } from "react-router-dom";
+import { useEffect, useState } from "react";
 import { useAuth } from "@/lib/auth";
-import { Camera, LayoutDashboard, Users, FileText, UserRound, Wrench, LogOut } from "lucide-react";
+import { Camera, LayoutDashboard, Users, FileText, UserRound, Wrench, LogOut, Settings } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { API_BASE } from "@/lib/api";
 
 const items = [
   { to: "/app", end: true, icon: LayoutDashboard, label: "Dashboard", tid: "nav-dashboard" },
@@ -9,11 +11,30 @@ const items = [
   { to: "/app/customers", icon: Users, label: "Customers", tid: "nav-customers" },
   { to: "/app/photographers", icon: UserRound, label: "Team", tid: "nav-photographers" },
   { to: "/app/services", icon: Wrench, label: "Services", tid: "nav-services" },
+  { to: "/app/settings", icon: Settings, label: "Studio", tid: "nav-settings" },
 ];
 
 export default function AppShell({ children }) {
   const { user, logout } = useAuth();
   const nav = useNavigate();
+  const [logoUrl, setLogoUrl] = useState(null);
+
+  useEffect(() => {
+    let objectUrl;
+    (async () => {
+      try {
+        const token = localStorage.getItem("aperture_token");
+        const res = await fetch(`${API_BASE}/studio/logo/view`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        if (!res.ok) return;
+        const blob = await res.blob();
+        objectUrl = URL.createObjectURL(blob);
+        setLogoUrl(objectUrl);
+      } catch { /* ignore */ }
+    })();
+    return () => { if (objectUrl) URL.revokeObjectURL(objectUrl); };
+  }, [user?.studio_id]);
 
   return (
     <div className="min-h-screen grid grid-cols-1 md:grid-cols-[240px_1fr]">
@@ -21,9 +42,15 @@ export default function AppShell({ children }) {
       <aside className="border-r border-border bg-card md:min-h-screen md:sticky md:top-0" data-testid="app-sidebar">
         <div className="p-6 border-b border-border">
           <div className="flex items-center gap-2">
-            <div className="h-8 w-8 grid place-items-center bg-primary text-primary-foreground rounded-sm">
-              <Camera size={18} />
-            </div>
+            {logoUrl ? (
+              <div className="h-9 w-9 rounded-sm overflow-hidden border border-border bg-background grid place-items-center">
+                <img src={logoUrl} alt="Studio logo" className="max-h-full max-w-full object-contain" />
+              </div>
+            ) : (
+              <div className="h-8 w-8 grid place-items-center bg-primary text-primary-foreground rounded-sm">
+                <Camera size={18} />
+              </div>
+            )}
             <div className="leading-tight">
               <div className="font-serif text-lg font-semibold">Aperture</div>
               <div className="text-[11px] text-muted-foreground truncate max-w-[160px]" data-testid="studio-name">

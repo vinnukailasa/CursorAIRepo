@@ -49,6 +49,13 @@ async def on_startup():
     await db.services.create_index([("studio_id", 1), ("name", 1)])
     await db.invoices.create_index([("studio_id", 1), ("created_at", -1)])
 
+    # Init object storage (logo uploads)
+    try:
+        import storage
+        storage.init_storage()
+    except Exception as e:
+        logger.warning("Storage init failed (logo uploads will fail until fixed): %s", e)
+
     # Seed demo studio + user (idempotent)
     from datetime import datetime, timezone
     from bson import ObjectId

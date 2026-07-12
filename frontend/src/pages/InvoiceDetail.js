@@ -18,7 +18,7 @@ import {
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { StatusPill } from "@/pages/Dashboard";
-import { ArrowLeft, Download, Pencil, Plus, Trash2 } from "lucide-react";
+import { ArrowLeft, Download, Pencil, Plus, Trash2, MessageCircle, BellRing } from "lucide-react";
 
 const MODES = ["Cash", "UPI", "Bank Transfer", "Cheque", "Card", "Other"];
 
@@ -90,6 +90,14 @@ export default function InvoiceDetail() {
     } catch (e) { toast.error(e.message); }
   };
 
+  const openWhatsapp = async (kind /* 'share' | 'reminder' */) => {
+    try {
+      const { data } = await api.get(`/invoices/${id}/whatsapp`, { params: { kind } });
+      window.open(data.wa_url, "_blank", "noopener");
+      toast.success(data.phone ? "Opening WhatsApp" : "Choose a contact in WhatsApp");
+    } catch (e) { toast.error(apiErr(e)); }
+  };
+
   if (loading) return <div className="text-muted-foreground">Loading…</div>;
   if (!inv) return null;
 
@@ -111,6 +119,23 @@ export default function InvoiceDetail() {
         <div className="flex flex-wrap items-center gap-2">
           <StatusPill status={inv.status} />
           <Button variant="outline" onClick={openPdf} data-testid="download-pdf-btn"><Download size={14} className="mr-2" /> PDF</Button>
+          <Button
+            variant="outline"
+            className="border-emerald-500/40 text-emerald-700 hover:bg-emerald-50 hover:text-emerald-800"
+            onClick={() => openWhatsapp("share")}
+            data-testid="share-whatsapp-btn"
+          >
+            <MessageCircle size={14} className="mr-2" /> Share
+          </Button>
+          {inv.balance > 0 && (
+            <Button
+              className="bg-primary hover:bg-primary/90"
+              onClick={() => openWhatsapp("reminder")}
+              data-testid="send-reminder-btn"
+            >
+              <BellRing size={14} className="mr-2" /> Send reminder
+            </Button>
+          )}
           <Button variant="outline" onClick={() => nav(`/app/invoices/${id}/edit`)} data-testid="edit-invoice-btn"><Pencil size={14} className="mr-2" /> Edit</Button>
           <AlertDialog>
             <AlertDialogTrigger asChild>

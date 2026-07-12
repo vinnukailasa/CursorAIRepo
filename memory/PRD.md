@@ -68,7 +68,18 @@
 - Downloadable CSV reports for GST filing
 - Dark mode
 
-## Next Action Items
-1. Add WhatsApp share (opens `wa.me/<phone>?text=…` with PDF link) — highest-impact for Indian studios.
-2. Turn on Razorpay subscriptions to start collecting ₹499/month per studio.
-3. Studio profile upload (logo + GST) so PDFs feel fully branded.
+## What's shipped (iter 3 — 12 Feb 2026)
+- ✅ Public tokenized invoice share links (`/i/<token>`) — customer-facing read-only view + PDF download, **no login required**
+- ✅ Studio owner controls per invoice: toggle ON/OFF, optional expiry date, "copy link" & "open" quick actions
+- ✅ Public page reuses studio branding (logo + contact block) via unauth-safe endpoints
+- ✅ WhatsApp share & reminder messages **auto-append the public link** when share is enabled
+- ✅ Toggle OFF preserves the token → toggling back ON restores the same URL (no accidental link-breaks)
+- ✅ **Palette swap** from terracotta to cyanotype prussian-blue (#0F4C93) — historic photographic printing tone, distinctive for the domain. Stored as CSS variables in `/app/frontend/src/index.css` → any future colour swap is a one-file change.
+- ✅ 56/56 backend tests pass (15 new + 41 regression); all UI flows verified
+
+## Next Action Items (v-next)
+- Automated WhatsApp Business / Twilio send (deferred — user chose manual for now)
+- Add public-page privacy controls: let studio hide GSTIN/phone from the public view
+- Rate-limit `/api/public/invoices/{token}` to guard against token enumeration
+- Refactor `routes.py` (~1150 lines) into auth/studio/invoices/pdf/public modules
+- Cache logo bytes on the studio doc so PDF renders don't re-hit object storage each time

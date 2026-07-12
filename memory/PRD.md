@@ -41,6 +41,15 @@
 - ✅ Landing page + auth screens
 - ✅ 25/25 backend regression tests passing, all UI flows E2E-verified
 
+## What's shipped (iter 2 — 12 Feb 2026)
+- ✅ Studio profile: name, phone, email, address, GSTIN, website, PDF footer note
+- ✅ Logo upload via Emergent object storage; sidebar + PDF header render the logo
+- ✅ Branded invoice PDF (logo + full studio contact block + GSTIN + custom footer)
+- ✅ WhatsApp "Share" deep-link on every invoice (`wa.me/91XXXXXXXXXX?text=…`)
+- ✅ WhatsApp "Send reminder" deep-link (conditional on balance > 0)
+- ✅ Auto +91 prefix for 10-digit Indian phone numbers
+- ✅ 41/41 backend tests pass (16 new + 25 regression)
+
 ## Prioritized backlog
 ### P0 — near-term polish (deferred from v1)
 - WhatsApp invoice share (deep link with pre-filled message + PDF URL)
